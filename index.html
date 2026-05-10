@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>搶救聲命線 - 臨床穩定版 V115</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --m-blue: #a3b1c6;
+            --m-red: #e0a9a5;
+            --m-green: #b2c2a3;
+            --m-yellow: #e6d5b8;
+            --m-dark: #3a3e44;
+            --m-bg: #f5f3f0;
+        }
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: var(--m-bg);
+            color: #3d3d3d;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .mario-border { 
+            border: 4px solid #3d3d3d; 
+            box-shadow: 6px 6px 0px #3d3d3d; 
+            border-radius: 25px; 
+        }
+        .mario-btn { 
+            border: 3px solid #3d3d3d; 
+            box-shadow: 3px 3px 0px #3d3d3d; 
+            transition: all 0.1s;
+            cursor: pointer;
+            border-radius: 15px;
+            font-weight: 900;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: white;
+            color: #3d3d3d !important;
+        }
+        .mario-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0px 0px 0px #3d3d3d; }
+        .mario-btn:disabled { background-color: #eee !important; cursor: not-allowed; box-shadow: none !important; transform: none !important; color: #aaa !important; border-color: #ccc !important; }
+        
+        .bg-m-blue { background-color: var(--m-blue) !important; }
+        .bg-m-red { background-color: var(--m-red) !important; }
+        .bg-m-green { background-color: var(--m-green) !important; }
+        .bg-m-yellow { background-color: var(--m-yellow) !important; }
+        .bg-m-dark { background-color: var(--m-dark) !important; color: white !important; }
+        
+        .force-white-text { color: white !important; font-weight: 900 !important; }
+
+        /* 血量條視覺強化 */
+        .hp-bar-bg { height: 18px; background: #ddd; border: 3px solid #3d3d3d; border-radius: 15px; overflow: hidden; position: relative; }
+        .hp-fill { height: 100%; transition: width 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: var(--m-dark); border-radius: 10px; }
+        
+        @keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .animate-pop { animation: pop 0.3s ease-out forwards; }
+
+        .observation-overlay { 
+            background: rgba(255,255,255,0.4); 
+            backdrop-filter: blur(1px);
+            z-index: 30; 
+            pointer-events: none;
+        }
+        
+        /* 測驗計時器：右下角大紅字 */
+        .test-timer-tag {
+            background: var(--m-dark);
+            color: #FF0000 !important;
+            padding: 15px 35px;
+            border-radius: 30px 0 0 0;
+            font-weight: 900;
+            font-size: 2.2rem;
+            box-shadow: -5px -5px 25px rgba(0,0,0,0.2);
+            position: fixed;
+            bottom: 0;
+            right: 0;
+            z-index: 500;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            border-top: 5px solid #FF0000;
+            border-left: 5px solid #FF0000;
+            text-shadow: 2px 2px 0px rgba(0,0,0,0.4);
+        }
+
+        .cursor-hint {
+            border: 5px solid #FFD700 !important;
+            background-color: #FFF9E6 !important;
+            position: relative;
+            transform: scale(1.03);
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.7) !important;
+        }
+        .cursor-hint::after {
+            content: "👉";
+            position: absolute;
+            left: -40px;
+            font-size: 1.8rem;
+            animation: bounceLeft 0.5s infinite alternate;
+        }
+        @keyframes bounceLeft { from { transform: translateX(0); } to { transform: translateX(-12px); } }
+
+        .coop-highlight {
+            border: 4px solid #FFD700 !important;
+            animation: pulse-gold 1.5s infinite;
+        }
+        @keyframes pulse-gold { 0% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(255, 215, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0); } }
+    </style>
+</head>
+<body>
+
+<div id="app" class="relative w-[95vw] h-[95vh] max-w-[1300px] bg-white mario-border overflow-hidden flex flex-col text-slate-800 shadow-2xl">
+    
+    <!-- 1. 角色選擇階段 -->
+    <div v-if="phase === 'setup' && !userRoleChosen" class="fixed inset-0 z-[1000] bg-white flex flex-col items-center justify-center p-8 text-slate-800">
+        <h2 class="text-5xl font-black mb-10 italic text-slate-700 text-slate-800">請選取您的參賽隊伍身分</h2>
+        <div class="grid grid-cols-1 gap-5 w-full max-w-lg">
+            <button v-for="(name, idx) in defaultNames" :key="'choose-'+idx" 
+                    @click="chooseRole(idx)" class="mario-btn py-8 text-3xl hover:bg-m-blue text-slate-800">
+                {{ name }}
+            </button>
+            <button @click="chooseRole('admin')" class="mario-btn py-3 text-sm bg-gray-100 text-gray-400">管理員模式 (不鎖定操作)</button>
+        </div>
+    </div>
+
+    <!-- Header: 血量狀態同步區 -->
+    <header v-if="phase !== 'setup' && phase !== 'result'" class="bg-[#eee] border-b-4 border-[#3d3d3d] p-2 flex justify-between items-center z-50 shrink-0 text-slate-800">
+        <div class="flex items-center space-x-4 flex-1 px-2 text-slate-800">
+            <div class="bg-white px-4 py-2 mario-border rounded-xl flex items-center space-x-3 mr-2 shadow-inner text-slate-800 text-slate-800">
+                <span class="text-[10px] font-black text-gray-400 uppercase">總剩餘時間</span>
+                <span class="text-2xl font-black text-red-500">{{ formatTime(gameTotalTimer) }}</span>
+            </div>
+            <!-- 強制更新 Key 以確保響應式同步 -->
+            <div v-for="(t, idx) in teams" :key="'team-header-'+idx+'-'+t.hp" 
+                 class="flex-1 max-w-[300px] bg-white p-2 rounded-2xl border-2 border-[#3d3d3d] transition-all duration-500"
+                 :class="{'ring-4 ring-yellow-400 scale-105 shadow-lg': actingTeamIdx === idx || (isCoopActive && (currentTeamIdx === idx || cardTargetIdx === idx)), 'opacity-40 grayscale': t.hp <= 0, 'coop-highlight': (cardEffect === 5 || isCoopActive) && (currentTeamIdx === idx || cardTargetIdx === idx)}">
+                <div class="flex justify-between text-xs font-black mb-1 px-1 text-slate-800">
+                    <span>{{ t.name }} <span v-if="t.isAI">🤖</span> <span v-if="userRole === idx" class="text-blue-500">(您)</span></span>
+                    <span :class="t.hp < 3 ? 'text-red-600 animate-pulse font-black' : ''" class="text-slate-800">{{ t.hp }} / {{ t.maxHp }} ml</span>
+                </div>
+                <div class="hp-bar-bg">
+                    <div class="hp-fill" :style="{ width: hpPercent(t) + '%', backgroundColor: getTeamColor(idx) }"></div>
+                </div>
+            </div>
+        </div>
+        <button @click="confirmEndGame = true" class="mario-btn bg-red-400 text-white px-5 py-2 text-xs ml-3 hover:bg-red-500 shadow-sm text-slate-800">
+            我要結束！！
+        </button>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden relative text-slate-800">
+        <!-- 初始畫面 -->
+        <div v-if="phase === 'setup' && userRoleChosen" class="w-full flex flex-col items-center justify-center space-y-6 p-6 animate-pop text-slate-800">
+            <h1 class="text-6xl font-black text-gray-700 italic tracking-tighter text-slate-800">搶救聲命線</h1>
+            <div class="bg-white p-10 mario-border max-w-sm w-full text-center">
+                <p class="mb-6 text-xl font-black text-gray-500 text-slate-800 text-slate-800">選擇真人參賽隊伍數量</p>
+                <div class="flex justify-center space-x-6 text-slate-800 text-slate-800 text-slate-800">
+                    <button v-for="n in 3" @click="initGame(n)" class="mario-btn bg-m-blue hover:bg-blue-400 text-white w-20 py-4 text-3xl text-slate-800 text-slate-800">{{ n }}</button>
+                </div>
+                <div class="mt-8 text-left space-y-1 text-slate-800">
+                    <p class="text-[10px] font-bold text-gray-400 italic text-center text-slate-800 text-slate-800 text-slate-800">起始血量：10ml | AI 操作已校準至 10 秒</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 遊戲主體 -->
+        <div v-if="phase === 'game'" class="flex w-full h-full overflow-hidden text-slate-800">
+            <!-- 功能卡牌區 (Aside 持續穩定顯示) -->
+            <aside class="w-[250px] bg-gray-50 border-r-4 border-[#3d3d3d] flex flex-col shrink-0 relative text-slate-800">
+                <div v-if="!canIControlTurn" class="absolute inset-0 observation-overlay flex flex-col items-center justify-center text-center p-4">
+                    <p class="text-[11px] font-black text-gray-500 bg-white/95 px-3 py-5 rounded-2xl mario-border shadow-xl">
+                        正在觀察：<br>「{{ teams[currentTeamIdx].name }}」行動
+                    </p>
+                </div>
+                <div class="p-2 bg-gray-700 text-white font-black text-center text-[10px] uppercase">臨床行動卡牌</div>
+                <div class="flex-1 overflow-y-auto p-2 space-y-3 custom-scroll text-slate-800">
+                    <div v-for="(card, cIdx) in teams[currentTeamIdx].cards" :key="'aside-card-'+cIdx" 
+                         @click="checkCardRequirement(card, cIdx)"
+                         class="bg-white p-3 mario-btn text-left text-[11px] transition-all flex flex-col items-start" 
+                         :class="{'opacity-30 grayscale pointer-events-none': card.used, 'border-blue-500': !card.used && !cardUsedThisTurn, 'opacity-50 cursor-not-allowed': cardUsedThisTurn || !canIControlTurn}">
+                        <div class="font-black text-blue-600 mb-1">🃏 {{ card.name }}</div>
+                        <p class="text-gray-500 leading-tight mb-2 font-bold">{{ card.desc }}</p>
+                        <div class="text-[9px] bg-yellow-100 p-1.5 rounded font-black text-yellow-700 border border-yellow-200">用法：{{ card.how }}</div>
+                    </div>
+                </div>
+                <div class="p-3 border-t-4 border-[#3d3d3d] bg-white">
+                    <button @click="useTeamHint" :disabled="teams[currentTeamIdx].hintUsed || !gameState.showTask || !canIControlTurn" 
+                            class="w-full mario-btn bg-purple-400 text-white py-3 font-black text-xs disabled:bg-gray-300">🔍 臨床提示建議</button>
+                </div>
+            </aside>
+
+            <!-- 中央主控區 -->
+            <section class="flex-1 flex flex-col items-center justify-center p-6 relative bg-[#f9f7f2] text-slate-800">
+                <div v-if="!canIControlTask" class="absolute top-2 left-1/2 -translate-x-1/2 bg-m-yellow px-8 py-3 rounded-full mario-border text-[11px] font-black z-40 shadow-lg">
+                    ⚡ 觀察中：正在觀摩「{{ teams[actingTeamIdx].name }}」進行臨床處置...
+                </div>
+
+                <div v-if="!gameState.showTask" class="text-center animate-pop text-slate-800">
+                    <div class="text-[120px] mb-4 drop-shadow-xl">🎁</div>
+                    <p class="mb-4 text-xl font-black text-gray-600">主控權：{{ teams[actingTeamIdx].name }}</p>
+                    <button @click="drawTask" :disabled="!canIControlTask" class="mario-btn bg-orange-400 text-white text-3xl px-12 py-5 hover:bg-orange-500 shadow-xl text-slate-800 text-slate-800">抽取任務卡</button>
+                </div>
+
+                <div v-if="gameState.showTask" class="w-full max-w-xl bg-white p-8 mario-border flex flex-col relative animate-pop h-full max-h-[92%] shadow-2xl text-slate-800">
+                    <div class="absolute -top-4 -right-4 w-20 h-20 bg-white border-4 border-[#3d3d3d] rounded-full flex items-center justify-center text-3xl font-black shadow-lg text-blue-500"
+                         :class="gameState.taskTimer < 10 ? 'text-red-500 animate-pulse' : ''">
+                        {{ gameState.taskTimer === Infinity ? '∞' : gameState.taskTimer + 's' }}
+                    </div>
+                    
+                    <div class="mb-4 flex items-center gap-2">
+                        <span class="bg-blue-600 text-white px-4 py-1 rounded-full text-[10px] font-black italic uppercase shadow-sm">{{ gameState.currentTask.type }} {{ gameState.currentTask.year || '' }}</span>
+                        <span v-if="gameState.isStealing" class="bg-red-600 text-white px-3 py-1 rounded-full text-[10px] animate-pulse font-black uppercase">⚡ 搶答執行中</span>
+                    </div>
+
+                    <h3 class="text-2xl font-black mb-6 leading-relaxed text-gray-700 text-slate-800 text-slate-800">{{ gameState.currentTask.question }}</h3>
+
+                    <div class="flex-1 overflow-hidden flex flex-col text-slate-800">
+                        <div v-if="gameState.currentTask.options" class="grid grid-cols-1 gap-3 mb-6 overflow-y-auto custom-scroll pr-1 text-slate-800">
+                            <button v-for="(opt, key) in gameState.currentTask.options" @click="submitTask(key)" 
+                                    :disabled="!canIControlTask"
+                                    :class="{'cursor-hint': gameState.previewChoice === key}"
+                                    class="mario-btn bg-white hover:bg-blue-50 p-4 text-left text-base font-black disabled:opacity-50 transition-all text-slate-700 text-slate-800">
+                                <span class="text-blue-500 mr-3 text-xl">{{ key }}.</span> {{ opt }}
+                            </button>
+                        </div>
+                        <div v-else class="flex space-x-4 justify-center py-6 text-slate-800">
+                            <button @click="submitTask(true)" :disabled="!canIControlTask" :class="{'cursor-hint': gameState.previewChoice === true}"
+                                    class="mario-btn bg-green-400 text-white px-12 py-5 text-2xl disabled:opacity-50 text-slate-800 shadow-md">✅ 正確 / 達成</button>
+                            <button @click="submitTask(false)" :disabled="!canIControlTask" :class="{'cursor-hint': gameState.previewChoice === false}"
+                                    class="mario-btn bg-red-400 text-white px-12 py-5 text-2xl disabled:opacity-50 text-slate-800 shadow-md">❌ 錯誤 / 失敗</button>
+                        </div>
+
+                        <div class="mt-auto border-t-4 border-dashed border-gray-100 pt-4 text-slate-800 text-slate-800">
+                            <button @click="showAnalysis = !showAnalysis" class="text-gray-400 text-[10px] font-black hover:text-blue-600 flex items-center gap-1 text-slate-800 text-slate-800">
+                                <span class="text-lg">{{ showAnalysis ? '▼' : '▶' }}</span> 點擊展開臨床解析
+                            </button>
+                            <div v-if="showAnalysis" class="mt-2 p-4 bg-blue-50 rounded-2xl border-2 border-blue-100 text-sm leading-relaxed text-gray-600 font-bold max-h-[100px] overflow-y-auto custom-scroll shadow-inner text-slate-800">
+                                <p class="text-blue-600 font-black mb-1 italic">💡 專家建議解析：</p>
+                                {{ gameState.currentTask.analysis }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- 考試畫面 (紅字大字計時器) -->
+        <div v-if="phase === 'pretest' || phase === 'posttest'" class="p-8 w-full h-full flex flex-col items-center justify-center bg-white overflow-y-auto relative text-slate-800 text-slate-800">
+            <!-- 考題計時器：右下角大紅字 -->
+            <div class="test-timer-tag text-slate-800">
+                <span class="text-sm uppercase text-slate-300">測驗剩餘：</span>
+                <span class="italic font-black">{{ formatTime(testCountdown) }}</span>
+            </div>
+
+            <h2 class="text-3xl font-black text-gray-700 mb-8 border-b-8 border-m-yellow pb-2 italic text-slate-800">
+                {{ phase === 'pretest' ? '嗓音障礙學 前測' : '嗓音障礙學 後測分析' }}
+            </h2>
+
+            <div v-if="testFinishedSummary" class="bg-white p-12 w-full max-w-md mario-border animate-pop shadow-2xl text-center text-slate-800">
+                <h3 class="text-4xl font-black text-blue-600 mb-8 italic">測驗已結算！</h3>
+                <div class="bg-blue-50 p-10 rounded-[40px] mb-10 border-4 border-blue-100 shadow-inner">
+                    <p class="text-gray-500 font-bold mb-3 text-lg">您的臨床得分為：</p>
+                    <p class="text-8xl font-black text-blue-800 tracking-tighter">{{ phase === 'pretest' ? preTestScores : postTestScores }} <span class="text-3xl">分</span></p>
+                </div>
+                <button @click="confirmTestSummary" class="mario-btn bg-m-dark w-full py-6 shadow-2xl text-slate-800 text-slate-800"><span class="force-white-text text-3xl">進入臨床實戰</span></button>
+            </div>
+
+            <div v-else-if="currentQ" class="bg-white p-10 w-full max-w-2xl mario-border animate-pop shadow-2xl text-slate-800 text-slate-800">
+                <p class="text-gray-400 text-xs mb-3 font-black uppercase tracking-widest bg-gray-100 px-3 py-1 rounded-full inline-block">題目進度：{{ currentIdx + 1 }} / 10</p>
+                <p class="text-2xl font-black mb-10 text-gray-700 leading-snug">{{ currentQ.question }}</p>
+                <div class="grid grid-cols-1 gap-4">
+                    <button v-for="(opt, key) in currentQ.options" @click="answerTest(key)" class="mario-btn p-5 text-left font-black text-lg bg-white hover:bg-slate-50 text-slate-700">
+                        <span class="text-blue-500 mr-3 text-xl">{{ key }}.</span> {{ opt }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="phase === 'result'" class="p-8 w-full h-full flex flex-col items-center justify-center overflow-y-auto bg-white text-slate-800">
+            <h2 class="text-5xl font-black mb-12 text-gray-700 italic underline decoration-8 decoration-yellow-300 text-slate-800">臨床實戰成果報告</h2>
+            <div class="bg-white p-10 mario-border w-full max-w-3xl shrink-0 shadow-2xl">
+                <canvas id="resultChart"></canvas>
+            </div>
+            <button @click="location.reload()" class="mt-12 mario-btn bg-blue-500 text-white px-16 py-5 text-3xl shadow-2xl">重新挑戰</button>
+        </div>
+    </main>
+
+    <!-- 全局彈窗層 -->
+    <div v-if="modal.show" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 backdrop-blur-md p-4 text-slate-800">
+        <div class="bg-white p-10 mario-border max-w-md w-full text-center animate-pop shadow-2xl relative text-slate-800">
+            
+            <!-- 作答宣告 -->
+            <div v-if="modal.type === 'announcement'" class="space-y-8 text-slate-800">
+                <h3 class="text-3xl font-black text-m-dark italic underline decoration-4 text-slate-800 text-slate-800">作答狀態同步</h3>
+                <div class="bg-blue-50 p-8 rounded-[40px] border-4 border-blue-200 shadow-inner">
+                    <p class="text-2xl font-black text-gray-500 mb-4">「{{ teams[actingTeamIdx].name }}」選擇了：</p>
+                    <p class="text-3xl font-black text-blue-700 animate-pulse leading-tight">{{ modal.choiceMade }}</p>
+                </div>
+                <button @click="confirmAnnouncement" :disabled="!canIConfirmModal" class="mario-btn bg-m-dark w-full py-5 shadow-xl text-slate-800 text-slate-800"><span class="force-white-text text-xl">確認判定結果</span></button>
+            </div>
+
+            <!-- 判定結果 -->
+            <div v-if="modal.type === 'inform'" class="space-y-8 text-slate-800">
+                <h3 class="text-6xl font-black text-slate-800 text-slate-800 text-slate-800 text-slate-800" :class="modal.isSuccess ? 'text-green-500' : 'text-red-500'">{{ modal.isSuccess ? '✅ 答對了！' : '❌ 答錯了...' }}</h3>
+                <p class="text-xl font-bold text-gray-500 leading-relaxed">{{ modal.msg }}</p>
+                <button @click="confirmInform" :disabled="!canIConfirmModal" class="mario-btn bg-m-dark w-full py-6 shadow-2xl mt-4 text-slate-800"><span class="force-white-text text-2xl text-slate-800">{{ modal.btnText || '確認結果' }}</span></button>
+            </div>
+
+            <!-- 擲骰判定 (加扣分同步關鍵) -->
+            <div v-if="modal.type === 'dice'" class="space-y-8 text-slate-800 text-slate-800 text-slate-800">
+                <h3 class="text-3xl font-black text-gray-700">臨床加扣分判定</h3>
+                <p class="text-4xl font-black text-slate-800 text-slate-800" :class="modal.isPlus ? 'text-green-500' : 'text-red-500'">{{ modal.isPlus ? '生命恢復加分！' : '執行處分扣分...' }}</p>
+                <div class="text-[120px] leading-none py-6 drop-shadow-2xl italic animate-bounce select-none">{{ modal.diceIcon }}</div>
+                <div class="text-5xl font-black bg-yellow-100 py-3 rounded-2xl mario-border border-yellow-400 shadow-inner">判定點數：<span class="text-red-600">{{ modal.diceNum }}</span></div>
+                <button @click="closeDiceModal" :disabled="!canIConfirmModal" class="mario-btn bg-gray-700 w-full py-6 shadow-xl text-slate-800 text-slate-800 text-slate-800 text-slate-800 text-slate-800"><span class="force-white-text text-2xl text-slate-800 text-slate-800">確認並同步血量</span></button>
+            </div>
+
+            <!-- 搶答視窗 -->
+            <div v-if="modal.type === 'steal'" class="space-y-8 text-slate-800 text-slate-800 text-slate-800">
+                <h3 class="text-5xl font-black text-red-500 italic text-slate-800 text-slate-800">⚡ 緊急救命搶答！</h3>
+                <div class="bg-red-50 p-8 rounded-[35px] border-4 border-red-100 shadow-inner text-slate-800 text-slate-800 text-slate-800 text-slate-800">
+                    <p class="text-red-600 font-black mb-6 italic text-base">主攻失敗結算後，剩餘時間：</p>
+                    <div class="grid grid-cols-1 gap-3 text-slate-800">
+                        <button v-for="(t, idx) in teams" :key="'steal-btn-'+idx" 
+                                v-if="idx !== lastActingTeamIdx && t.hp > 0 && (userRole === idx || userRole === 'admin' || t.isAI)"
+                                @click="triggerSteal(idx)" class="mario-btn bg-red-400 hover:bg-red-500 py-6 shadow-xl transform scale-105 text-slate-800 text-slate-800"><span class="force-white-text text-2xl animate-pulse text-slate-800">⚡ 我要搶答 ({{ t.name }})</span></button>
+                    </div>
+                    <p class="mt-6 text-7xl font-black text-red-500 italic animate-pulse">{{ modal.countdown }}</p>
+                </div>
+                <button @click="modal.show = false; nextTurn();" class="mario-btn bg-gray-400 py-3 w-full text-slate-800"><span class="force-white-text text-slate-800">跳過搶答</span></button>
+            </div>
+            
+            <!-- 功能卡宣告 -->
+            <div v-if="modal.type === 'card'" class="space-y-6 text-left text-slate-800 text-slate-800 text-slate-800">
+                <h3 class="text-2xl font-black text-blue-500 italic text-center uppercase tracking-widest underline decoration-4 text-slate-800">功能卡牌發動宣佈</h3>
+                <div class="bg-blue-50 p-8 rounded-[40px] border-4 border-blue-200 shadow-inner text-slate-800">
+                    <p class="text-4xl font-black text-blue-800 mb-4 text-center">【{{ modal.cardName }}】</p>
+                    <div class="space-y-4 text-slate-800 mb-6 text-slate-800">
+                        <p class="text-sm font-black text-slate-400 italic">使用時機：{{ modal.cardTiming }}</p>
+                        <p class="text-base text-gray-600 font-bold leading-relaxed">功能規則：{{ modal.cardDesc }}</p>
+                    </div>
+                    <div class="text-[12px] bg-white p-4 rounded-2xl border-2 border-blue-100 font-black text-blue-400 italic">🎓 臨床教學意義：{{ modal.cardEdu }}</div>
+                </div>
+                <button @click="modal.show = false; onCardAnnouncementClosed();" class="mario-btn bg-m-dark w-full py-5 shadow-2xl text-slate-800 text-slate-800"><span class="force-white-text text-2xl">全場知悉執行</span></button>
+            </div>
+
+            <!-- 目標選擇 -->
+            <div v-if="modal.type === 'target'" class="space-y-10 text-slate-800 text-slate-800">
+                <h3 class="text-3xl font-black text-blue-600 italic uppercase underline decoration-m-yellow text-slate-800">指定臨床對象小組</h3>
+                <p class="text-lg font-bold text-gray-400 italic text-slate-800 text-slate-800">正在發動：{{ modal.cardName }}</p>
+                <div class="space-y-4 text-slate-800">
+                    <button v-for="(t, idx) in teams" :key="'target-btn-'+idx" 
+                            v-if="idx !== currentTeamIdx && t.hp > 0" @click="applyCardWithTarget(idx)" class="mario-btn w-full py-6 bg-white hover:bg-m-yellow text-2xl shadow-md text-slate-800">🎯 指定：{{ t.name }}</button>
+                </div>
+                <button @click="modal.show = false" class="text-gray-400 text-sm underline font-bold mt-6 hover:text-gray-600 text-slate-800 text-slate-800">取消發動</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 提早結案確認 -->
+    <div v-if="confirmEndGame" class="fixed inset-0 z-[300] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md text-slate-800">
+        <div class="bg-white p-12 mario-border max-w-xs w-full text-center animate-pop shadow-2xl">
+            <h3 class="text-3xl font-black text-red-500 mb-8 underline decoration-4">確定提早結案？</h3>
+            <div class="flex flex-col gap-4 text-slate-800">
+                <button @click="finishGame" class="mario-btn bg-red-500 py-5 shadow-lg text-slate-800 text-slate-800"><span class="force-white-text text-xl">確定結案</span></button>
+                <button @click="confirmEndGame = false" class="mario-btn bg-gray-100 py-3 text-slate-800"><span class="text-gray-400 text-base">返回任務</span></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+new Vue({
+    el: '#app',
+    data: {
+        phase: 'setup', userRole: null, userRoleChosen: false, testFinishedSummary: false,
+        defaultNames: ["聲東擊西隊", "喉來居上隊", "搶救聲命隊"],
+        teams: [], currentTeamIdx: 0, actingTeamIdx: 0, lastActingTeamIdx: null,
+        testCountdown: 600, gameTotalTimer: 2400, timerInterval: null,
+        preTestScores: 0, postTestScores: 0, currentIdx: 0, showAnalysis: false,
+        confirmEndGame: false, cardUsedThisTurn: false, cardEffect: null, cardTargetIdx: null, isCoopActive: false,
+        gameState: {
+            showTask: false, currentTask: null, taskTimer: 90, isStealing: false, hasStolenThisTurn: false,
+            stealCountdown: 5, doubleChallenge: false, doubleCount: 0, currentStealerSet: false,
+            previewChoice: null, pendingChoice: null
+        },
+        modal: { 
+            show: false, type: '', diceIcon: '🎲', isPlus: true, isSuccess: true, 
+            msg: '', countdown: 5, cardName: '', cardTiming: '', cardDesc: '', cardEdu: '', btnText: '確認並繼續',
+            choiceMade: '', diceNum: 0
+        },
+        fullTaskPool: [
+            { type: '國考題', year: '113', question: '下列何者肌肉負責將聲帶撥開（Abduction）？', options: {A:'環甲肌', B:'環杓後肌', C:'環杓側肌', D:'甲杓肌'}, answer: 'B', analysis: '環杓後肌 (PCA) 是喉部唯一負責開展聲門的肌肉。' },
+            { type: '國考題', year: '112', question: '嗓音障礙指數（VHI）的分數越高，代表？', options: {A:'嗓音越健康', B:'生活受影響越大', C:'聲帶結節縮小', D:'心理壓力減輕'}, answer: 'B', analysis: 'VHI 分數越高，代表障礙感與受限程度越嚴重。' },
+            { type: '知識題', question: '正常聲帶振動時，黏膜波 (Mucosal wave) 主要是由下往上移動。', options: {A:'正確', B:'錯誤'}, answer: 'A', analysis: '垂直相位的特徵是由下往上。' },
+            { type: '實戰題', question: '個案主訴說話很累且脖子兩側緊痛，最可能應進行何種評估？', options: {A:'MPT', B:'喉部觸診評估 (LPM)', C:'音域測量', D:'血氧監測'}, answer: 'B', analysis: '這可能是肌肉緊張性發聲障礙 (MTD)。' },
+            { type: '迷思題', question: '只要聲帶上有結節，手術切除絕對是唯一的治療方案。', options: {A:'正確', B:'錯誤'}, answer: 'B', analysis: '結節通常優先考慮語音復健。' },
+            { type: '國考題', year: '110', question: 's/z ratio 大於 1.4 通常暗示？', options: {A:'肺活量足', B:'聲門閉合不全', C:'共鳴腔過小', D:'音高調節異常'}, answer: 'B', analysis: 'z音效率低代表聲帶閥門漏氣。' },
+            { type: '知識題', question: '哪種神經受損會導致聲帶麻痺在「中間偏側」位置？', options: {A:'返喉神經 (RLN)', B:'上喉神經', C:'舌下神經', D:'副神經'}, answer: 'A', analysis: 'RLN 控制內收與外展肌。' },
+            { type: '實戰題', question: 'LSVT 治療計畫中，最重要的指令回饋為何？', options: {A:'音高準確', B:'音量 (Loudness)', C:'語調起伏', D:'節奏快慢'}, answer: 'B', analysis: '核心概念是「Think Loud」。' },
+            { type: '國考題', year: '109', question: '主要調節音高（Pitch）變化的肌肉是？', options: {A:'環甲肌 (CT)', B:'甲杓肌', C:'披裂肌', D:'舌骨肌'}, answer: 'A', analysis: '環甲肌拉長聲帶以提高基頻。' },
+            { type: '國考題', year: '111', question: 'Reinke\'s edema 最常見的原因為何？', options: {A:'感冒', B:'長期吸菸', C:'飲食辛辣', D:'運動不足'}, answer: 'B', analysis: '菸草焦油會導致任克氏空間水腫。' }
+        ],
+        taskPool: [], 
+        cards: [
+            { id: 1, name: '佛系答題卡', timing: '抽到任務挑戰卡後、作答開始前。', desc: '取消本題的 90 秒時間限制，小組可針對題目進行無限時的深度討論。答對依擲骰加分，答錯依擲骰扣分。', edu: '降低壓力，促進深度推論的深度整合。' },
+            { id: 2, name: '臨床互助卡', timing: '抽到任務挑戰卡後。', desc: '指定另一支隊伍共同回答。系統會同時高亮兩支隊伍，任一隊皆可操作介面。若答對，兩隊皆獲得加分；若答錯，兩隊皆需執行扣分處罰。', edu: '強化團隊合作與跨組間的共同決策能力。' },
+            { id: 3, name: '雙重挑戰卡', timing: '點擊抽取任務挑戰卡前。', desc: '本回合必須連續挑戰兩道題目。若兩題皆答對，可獲得兩次擲骰加分機會；若其中任一題答錯，挑戰立即終止，並執行一次扣分處罰。', edu: '訓練臨床多工處理能力與高壓環境下的知識整合。' },
+            { id: 4, name: '代罪羔羊卡', timing: '抽到任務挑戰卡後。', desc: '指定另一組隊伍代為作答，主控權會立即跳轉。若對方答對，分數歸發動者（本組）所有；若對方答錯，扣分懲罰由對方（代答者）承擔，發動者不受影響。', edu: '培養風險評估與責任轉移的策略思維。' },
+            { id: 5, name: '臨床躺分卡', timing: '點擊抽取任務挑戰卡前。', desc: '指定一組隊伍與本組合併。該回合由對方作答，若挑戰成功，兩組同時加分；若失敗，本組免除扣分，僅作答方受罰。', edu: '降低學習焦慮，建立互助共贏的臨床夥伴關係。' },
+            { id: 6, name: '隨機幸運卡', timing: '答對題目，準備擲骰子前。', desc: '發動後可額外獲得一次擲骰機會。在第一次加分擲骰結束後，系統會自動解鎖第二次擲骰，讓本回合分數收益最大化。', edu: '增加遊戲刺激性，強化學習的正向回饋。' },
+            { id: 7, name: '風險倍增卡', timing: '抽到任務挑戰卡後、作答前。', desc: '本回合進入高風險模式。結算時，擲骰產生的點數自動乘以 2 倍（無論加分或扣分）。此卡不可與口罩保護卡同時使用。', edu: '訓練對臨床決策風險的承受力與精確評估。' },
+            { id: 8, name: '口罩保護卡', timing: '抽到任務挑戰卡後、作答前。', desc: '發動本回合的保護機制。若該回合答題失敗，擲骰扣分強制歸零，本組血量（毫升）維持不變。', edu: '模擬臨床防禦意識，提供策略性的錯誤緩衝。' },
+            { id: 9, name: '轉介丟包卡', timing: '抽到任務挑戰卡後。', desc: '模擬轉介流程，將題目完全移交給另一組。該題的答題權限、後續的加分獎勵或扣分懲罰全權由目標組別承擔，與發動者無關。', edu: '模擬臨床轉介（Referral）決策過程。' },
+            { id: 10, name: '心理誤導卡', timing: '對手抽到任務挑戰卡後。', desc: '隱藏式干擾攻擊。發動後系統會隨機讓一支敵隊接收到「看似合理但邏輯錯誤」的假提示。若敵隊受誤導而答錯，發動者可達成戰術目標。', edu: '增加競爭趣味性，並訓練學員辨識錯誤情資的能力。' },
+            { id: 11, name: '指定中獎卡', timing: '抽到任務挑戰卡後。', desc: '直接指定場上某一組回答該題。被指定者強制取得主控權，防止特定小組成為旁觀者。', edu: '確保教學現場全體參與，落實全員學習。' },
+            { id: 12, name: '時間緊迫卡', timing: '抽到任務挑戰卡後、計時開始前。', desc: '給予極速決策壓力。發動後，該題的答題時間從 90 秒強制縮短為 60 秒，必須在限時內完成才算有效作答。', edu: '模擬臨床急症處置時的緊迫決策情境。' }
+        ]
+    },
+    computed: {
+        currentQ() { return this.fullTaskPool[this.currentIdx]; },
+        canIControlTurn() { return this.userRole === 'admin' || this.userRole === this.currentTeamIdx; },
+        canIControlTask() {
+            if (this.userRole === 'admin') return true;
+            if (this.isCoopActive && (this.userRole === this.currentTeamIdx || this.userRole === this.cardTargetIdx)) return true;
+            if (this.cardEffect === 5) return (this.userRole === this.cardTargetIdx);
+            const acting = this.teams[this.actingTeamIdx];
+            if (acting && acting.isAI) return false;
+            return this.userRole === this.actingTeamIdx;
+        },
+        canIConfirmModal() {
+            if (this.userRole === 'admin') return true;
+            const acting = this.teams[this.actingTeamIdx];
+            if (acting && acting.isAI) return true; 
+            if (this.isCoopActive || this.cardEffect === 5) return (this.userRole === this.currentTeamIdx || this.userRole === this.cardTargetIdx);
+            return this.userRole === this.actingTeamIdx;
+        }
+    },
+    methods: {
+        chooseRole(idx) { this.userRole = idx; this.userRoleChosen = true; },
+        initGame(humans) {
+            this.teams = [];
+            this.taskPool = [...this.fullTaskPool].sort(() => Math.random() - 0.5);
+            let pool = [...this.cards].sort(() => Math.random() - 0.5);
+            for(let i=0; i<3; i++) {
+                this.teams.push({
+                    name: this.defaultNames[i], hp: 10, maxHp: 60, isAI: i >= humans,
+                    cards: pool.slice(i*4, (i+1)*4).map(c => ({...c, used: false})),
+                    hintUsed: false, isMisled: false, isEliminated: false
+                });
+            }
+            this.phase = 'pretest'; this.testFinishedSummary = false; this.testCountdown = 600; this.startTimer();
+        },
+        startTimer() {
+            if (this.timerInterval) clearInterval(this.timerInterval);
+            this.timerInterval = setInterval(() => {
+                if((this.phase === 'pretest' || this.phase === 'posttest') && !this.testFinishedSummary && this.testCountdown > 0) {
+                    this.testCountdown--;
+                    if(this.testCountdown === 0) this.finishTest();
+                }
+                if(this.phase === 'game' && this.gameTotalTimer > 0) {
+                    this.gameTotalTimer--;
+                    if(this.gameTotalTimer === 0) this.finishGame();
+                }
+            }, 1000);
+        },
+        formatTime(s) { let m = Math.floor(s/60); let sec = s % 60; return `${m}:${sec < 10 ? '0'+sec : sec}`; },
+        answerTest(key) {
+            if(key === this.currentQ.answer) { if(this.phase === 'pretest') this.preTestScores += 10; else this.postTestScores += 10; }
+            if(this.currentIdx < 9) this.currentIdx++; else this.finishTest();
+        },
+        finishTest() { this.testFinishedSummary = true; },
+        confirmTestSummary() {
+            if(this.phase === 'pretest') { this.phase = 'game'; this.testFinishedSummary = false; this.currentIdx = 0; this.checkAITurn(); }
+            else { this.phase = 'result'; this.testFinishedSummary = false; setTimeout(this.drawChart, 500); }
+        },
+        drawTask() {
+            if (this.taskPool.length === 0) { this.finishGame(); return; }
+            this.gameState.currentTask = this.taskPool.shift(); 
+            this.gameState.showTask = true;
+            this.gameState.taskTimer = (this.cardEffect === 12) ? 60 : (this.cardEffect === 1 ? Infinity : 90);
+            this.gameState.hasStolenThisTurn = false; this.gameState.isStealing = false; this.gameState.previewChoice = null; this.showAnalysis = false;
+            this.speak(this.gameState.currentTask.question);
+            clearInterval(this.taskInt);
+            if(this.gameState.taskTimer !== Infinity) {
+                this.taskInt = setInterval(() => {
+                    if(this.gameState.taskTimer > 0) this.gameState.taskTimer--;
+                    else this.submitTask(null);
+                }, 1000);
+            }
+        },
+        speak(text) { window.speechSynthesis.cancel(); let msg = new SpeechSynthesisUtterance(text); msg.lang = 'zh-TW'; window.speechSynthesis.speak(msg); },
+        checkCardRequirement(card, idx) {
+            if(this.cardUsedThisTurn || card.used || !this.canIControlTurn) return;
+            const needsTarget = [2, 4, 5, 9, 10, 11].includes(card.id);
+            if(needsTarget) this.modal = { show: true, type: 'target', cardName: card.name, cardIdx: idx };
+            else this.applyCardEffect(card, idx, null);
+        },
+        applyCardWithTarget(targetIdx) {
+            const cardIdx = this.modal.cardIdx; const card = this.teams[this.currentTeamIdx].cards[cardIdx];
+            this.applyCardEffect(card, cardIdx, targetIdx);
+        },
+        applyCardEffect(card, cIdx, tIdx) {
+            card.used = true; this.cardUsedThisTurn = true; this.cardEffect = card.id; this.cardTargetIdx = tIdx;
+            if(card.id === 2) this.isCoopActive = true;
+            if(card.id === 5) this.actingTeamIdx = tIdx; 
+            if(card.id === 4 || card.id === 9 || card.id === 11) this.actingTeamIdx = tIdx; 
+            if(card.id === 10) this.teams[tIdx].isMisled = true;
+            if(card.id === 3) this.gameState.doubleChallenge = true;
+            this.modal = { 
+                show: true, type: 'card', 
+                cardName: card.name, cardTiming: card.timing,
+                cardDesc: card.desc, cardEdu: card.edu 
+            };
+        },
+        onCardAnnouncementClosed() { 
+            // 重要：功能卡宣佈結束後，若目前主控是 AI，立即觸發 AI 10秒流程
+            const acting = this.teams[this.actingTeamIdx];
+            if(acting && acting.isAI && this.phase === 'game') this.autoAiFlow(); 
+        },
+        autoAiFlow() {
+            setTimeout(() => {
+                if(!this.gameState.showTask) {
+                    this.drawTask();
+                    setTimeout(() => {
+                        const keys = ['A', 'B', 'C', 'D']; let count = 0;
+                        let syncInt = setInterval(() => {
+                            this.gameState.previewChoice = keys[Math.floor(Math.random() * (this.gameState.currentTask.options ? Object.keys(this.gameState.currentTask.options).length : 2))];
+                            count++;
+                            if(count > 8) { 
+                                clearInterval(syncInt);
+                                let aiAns = Math.random() > 0.4 ? this.gameState.currentTask.answer : (this.gameState.currentTask.answer === 'A' ? 'B' : 'A');
+                                this.gameState.previewChoice = aiAns;
+                                setTimeout(() => this.submitTask(aiAns), 2500);
+                            }
+                        }, 500);
+                    }, 3500); 
+                }
+            }, 1000);
+        },
+        submitTask(ans) {
+            clearInterval(this.taskInt); this.gameState.pendingChoice = ans;
+            let choiceText;
+            if (typeof ans === 'boolean') { choiceText = ans ? '判定：正確 / 達成' : '判定：錯誤 / 失敗'; }
+            else { choiceText = ans ? (this.gameState.currentTask.options ? (ans + '. ' + this.gameState.currentTask.options[ans]) : (ans === true ? '正確' : '錯誤')) : '未作答'; }
+            this.modal = { show: true, type: 'announcement', choiceMade: choiceText };
+            if(this.teams[this.actingTeamIdx].isAI) setTimeout(() => { if(this.modal.type === 'announcement') this.confirmAnnouncement(); }, 2500);
+        },
+        confirmAnnouncement() {
+            let ans = this.gameState.pendingChoice; 
+            let isCorrect = (typeof ans === 'boolean') ? ans : (ans === this.gameState.currentTask.answer);
+            this.modal = { show: true, type: 'inform', isSuccess: isCorrect, msg: isCorrect ? "臨床判斷正確！優異表現。" : "臨床判斷有誤，準備結算分數。", btnText: isCorrect ? '結算加分' : '確認結算扣分' };
+            if(this.teams[this.actingTeamIdx].isAI) setTimeout(() => { if(this.modal.type === 'inform') this.confirmInform(); }, 3000);
+        },
+        confirmInform() {
+            this.modal.show = false;
+            if(this.gameState.doubleChallenge && this.modal.isSuccess && this.gameState.doubleCount < 1) { this.gameState.doubleCount++; this.showDiceModal(true, true); return; }
+            this.showDiceModal(this.modal.isSuccess);
+        },
+        showDiceModal(success, hasNextTask = false) {
+            let dice = Math.floor(Math.random() * 6) + 1;
+            if(this.cardEffect === 7) dice *= 2;
+            if(this.cardEffect === 8 && !success) dice = 0;
+            this.lastActingTeamIdx = this.actingTeamIdx;
+
+            // --- 絕對同步核心邏輯：強制刷新物件屬性 ---
+            if (this.cardEffect === 5) { // 躺分卡
+                if(success) {
+                    this.updateTeamHp(this.currentTeamIdx, dice, true);
+                    this.updateTeamHp(this.cardTargetIdx, dice, true);
+                } else {
+                    this.updateTeamHp(this.cardTargetIdx, dice, false);
+                }
+            } else if (this.cardEffect === 4) { // 代罪羔羊
+                if(success) this.updateTeamHp(this.currentTeamIdx, dice, true);
+                else this.updateTeamHp(this.cardTargetIdx, dice, false);
+            } else if (this.isCoopActive) { // 互助
+                this.updateTeamHp(this.currentTeamIdx, dice, success);
+                this.updateTeamHp(this.cardTargetIdx, dice, success);
+            } else { 
+                this.updateTeamHp(this.actingTeamIdx, dice, success);
+            }
+
+            this.modal = { show: true, type: 'dice', isPlus: success, diceIcon: ['⚀','⚁','⚂','⚃','⚄','⚅'][dice-1] || '🎲', diceNum: dice, hasNextTask: hasNextTask };
+            if (this.teams[this.actingTeamIdx].isAI) setTimeout(() => { if(this.modal.show && this.modal.type === 'dice') this.closeDiceModal(); }, 4000);
+        },
+        updateTeamHp(idx, dice, isPlus) {
+            const team = this.teams[idx];
+            if (!team) return;
+
+            // 修正重點：不要再把血量鎖死在 10 ml。
+            // 10 ml 只是起始值；上限改用每隊自己的 maxHp（預設 60 ml）。
+            const maxHp = team.maxHp || 60;
+            const oldHp = Number(team.hp) || 0;
+            const change = isPlus ? dice : -dice;
+            const newHp = Math.max(0, Math.min(maxHp, oldHp + change));
+
+            // Vue 2 對陣列內物件更新有時會不同步，這裡用 Vue.set + splice 強制血量條與數字同步刷新。
+            this.$set(this.teams[idx], 'hp', newHp);
+            this.teams.splice(idx, 1, { ...this.teams[idx], hp: newHp });
+            this.$nextTick(() => this.$forceUpdate());
+        },
+        closeDiceModal() {
+            if(this.cardEffect === 6 && this.modal.isPlus) { this.cardEffect = null; this.showDiceModal(true); return; }
+            let wasSuccess = this.modal.isPlus; let hadNext = this.modal.hasNextTask; this.modal.show = false;
+            if(hadNext) { this.drawTask(); return; }
+            if(!wasSuccess && !this.gameState.isStealing && !this.gameState.hasStolenThisTurn) this.openStealSession();
+            else this.nextTurn();
+        },
+        openStealSession() { this.modal = { show: true, type: 'steal', countdown: 5 }; this.startStealCountdown(); },
+        startStealCountdown() {
+            if (this.stealInt) clearInterval(this.stealInt);
+            this.stealInt = setInterval(() => {
+                if(this.modal.countdown > 0) {
+                    this.modal.countdown--;
+                    this.teams.forEach((t, i) => { if(t.isAI && i !== this.lastActingTeamIdx && t.hp > 0 && Math.random() > 0.985 && !this.gameState.hasStolenThisTurn) this.triggerSteal(i); });
+                } else { clearInterval(this.stealInt); if (this.modal.show && this.modal.type === 'steal') this.modal.show = false, this.nextTurn(); }
+            }, 1000);
+        },
+        triggerSteal(teamIdx) {
+            clearInterval(this.stealInt); this.gameState.hasStolenThisTurn = true; this.gameState.isStealing = true; this.actingTeamIdx = teamIdx; this.modal.show = false; this.gameState.taskTimer = 60;
+            this.speak("由 " + this.teams[teamIdx].name + " 搶答！");
+            this.taskInt = setInterval(() => { if(this.gameState.taskTimer > 0) this.gameState.taskTimer--; else this.submitTask(null); }, 1000);
+            if(this.teams[teamIdx].isAI) setTimeout(() => { let aiAns = Math.random() > 0.4 ? this.gameState.currentTask.answer : 'X'; this.submitTask(aiAns); }, 4000);
+        },
+        nextTurn() {
+            this.gameState.showTask = false; this.gameState.doubleChallenge = false; this.gameState.doubleCount = 0; this.cardUsedThisTurn = false;
+            this.cardEffect = null; this.gameState.previewChoice = null; this.isCoopActive = false; this.gameState.pendingChoice = null; this.gameState.isStealing = false;
+            this.currentTeamIdx = (this.currentTeamIdx + 1) % 3;
+            let count = 0; while(this.teams[this.currentTeamIdx].hp <= 0 && count < 3) { this.teams[this.currentTeamIdx].isEliminated = true; this.currentTeamIdx = (this.currentTeamIdx + 1) % 3; count++; }
+            this.actingTeamIdx = this.currentTeamIdx;
+            this.checkAITurn();
+        },
+        checkAITurn() {
+            if(this.teams[this.currentTeamIdx].isAI && this.phase === 'game') {
+                setTimeout(() => {
+                    let avail = this.teams[this.currentTeamIdx].cards.filter(c => !c.used);
+                    if(avail.length > 0 && Math.random() > 0.6) {
+                        let target = [0,1,2].filter(i => i !== this.currentTeamIdx && this.teams[i].hp > 0)[0];
+                        if (target !== undefined) this.applyCardEffect(avail[Math.floor(Math.random()*avail.length)], 0, target);
+                    } else { this.autoAiFlow(); }
+                }, 2000);
+            }
+        },
+        useTeamHint() {
+            let team = this.teams[this.currentTeamIdx]; team.hintUsed = true;
+            let msg = team.isMisled ? "【假提示】目前研究顯示， LSVT 應優先針對吞嚥肌肉而非音量。" : `臨床提示：${this.gameState.currentTask.analysis.slice(0,35)}...`;
+            this.modal = { show: true, type: 'card', cardName: '醫療臨床報告', cardTiming: '主控權時', cardDesc: msg, cardEdu: '辨識情資來源可靠度。' };
+        },
+        finishGame() { this.confirmEndGame = false; this.phase = 'posttest'; this.testFinishedSummary = false; this.currentIdx = 0; this.testCountdown = 600; },
+        drawChart() {
+            let ctx = document.getElementById('resultChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: { labels: ['前測平均', '後測平均'], datasets: [{ label: '得分', data: [this.preTestScores, this.postTestScores], backgroundColor: ['#a3b1c6', '#e0a9a5'] }] },
+                options: { scales: { y: { beginAtZero: true, max: 100 } }, plugins: { legend: { display: false } } }
+            });
+        },
+        hpPercent(team) {
+            const maxHp = team.maxHp || 60;
+            return Math.max(0, Math.min(100, (team.hp / maxHp) * 100));
+        },
+        getTeamColor(i) { return ['#a3b1c6', '#e0a9a5', '#b2c2a3'][i]; }
+    }
+});
+</script>
+</body>
+</html>
